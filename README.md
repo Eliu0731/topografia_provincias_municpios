@@ -1,20 +1,25 @@
-# Relieve 3D de la provincia con recuadro del municipio – República Dominicana
+# Relieve 3D de provincias y municipios con recuadro – República Dominicana
 
 [![Abrir en Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/Eliu0731/topografia_provincias_municpios/blob/main/topografia_provincias_municpios_colab.ipynb)
 
-Mapa del **relieve de una provincia** de la República Dominicana con un **recuadro pequeño de su municipio de mayor área**. Los límites son los oficiales del IGN. Sigue el mismo diseño de trabajo que [hidrologia_3D](https://github.com/Eliu0731/hidrologia_3D) y [masterrelieve3d](https://github.com/Eliu0731/masterrelieve3d): un cuaderno de Colab con un solo panel (con barra de progreso), Blender en GPU T4, capas a elegir y créditos con el autor.
+Mapa del **relieve** de la República Dominicana con un **recuadro pequeño** que dice dónde está, en **dos versiones**:
+
+1. **Provincia**: el relieve de la provincia y, en el recuadro, el **país completo** con la provincia marcada en rojo.
+2. **Municipio**: el relieve del **municipio que elijas** y, en el recuadro, **su provincia** con el municipio marcado en rojo.
+
+Los límites son los oficiales del IGN. Sigue el mismo diseño de trabajo que [hidrologia_3D](https://github.com/Eliu0731/hidrologia_3D) y [masterrelieve3d](https://github.com/Eliu0731/masterrelieve3d): un cuaderno de Colab con un solo panel (con barra de progreso), Blender en GPU T4, capas a elegir y créditos con el autor.
 
 Es una réplica en Python de «3D elevation inset maps» de Milos Popovic ([3d-elevation-inset-maps](https://github.com/milos-agathon/3d-elevation-inset-maps)), escrito en R con `geodata`, `elevatr`, `ggplot2`, `rayshader` y `magick`.
 
 Lo que se copia de Milos:
 - **Relieve** de AWS Terrarium (el mismo origen que `elevatr`), con la paleta **Zissou 1** (`hcl.colors`), cortes «bonitos» y la leyenda **«Elevación (m)»** arriba a la izquierda.
 - **3D**: la textura se pone sobre la malla del relieve y se renderiza con Cycles, con la cámara **casi cenital (87°)**, sombra proyectada sobre el fondo y la luz del **HDRI «Photo Studio Loft Hall»** de Poly Haven (CC0) más un sol suave.
-- **Recuadro**: la provincia en gris, con los municipios, y un **marco rojo** alrededor del municipio, en una esquina del mapa (abajo a la derecha si está libre).
+- **Recuadro**: la región de contexto en gris con sus límites internos en blanco, la selección en rojo y un **marco rojo** alrededor, en una esquina del mapa.
 
 Lo que se añade:
-- El municipio del recuadro es el de **mayor área**, medido en metros (EPSG:32619) sobre el límite del IGN. Se puede elegir otro.
-- Bajo el recuadro, el **nombre y el área** del municipio. El recuadro también puede mostrar el **relieve del municipio** en vez de su ubicación.
-- La **esquina** se elige sola para no tapar la provincia; si ninguna está libre, el recuadro va al lado del mapa.
+- Bajo el recuadro, el **nombre y el área** de lo que se muestra (medida en metros, EPSG:32619, sobre el límite del IGN).
+- En la versión municipio, la lista trae los municipios de la provincia ordenados por área (el primero es el de mayor área) y el subtítulo dice la provincia.
+- La **esquina** se elige sola para no tapar el relieve; si ninguna está libre, el recuadro va al lado del mapa.
 - **Norte y escala**, título, subtítulo y fondo a elegir.
 - **Capas** sobre el mapa: pueblos, picos (con su altura tomada del relieve, sin rótulos encimados), montañas y ríos.
 - Créditos: «@elisaurysuárez | Inspirado en Milos Popovic» y las fuentes de datos.
@@ -25,16 +30,20 @@ Hay dos tipos de mapa:
 
 ## Uso
 
-En Colab: abre el cuaderno con el botón de arriba, ejecuta las celdas 1 y 2, y genera desde el panel de la celda 3. Al terminar se descarga solo la imagen PNG.
+En Colab: abre el cuaderno con el botón de arriba, ejecuta las celdas 1 y 2, y genera desde el panel de la celda 3. Arriba del panel eliges la **Versión** (Provincia o Municipio). Al terminar se descarga solo la imagen PNG.
 
 Desde la línea de comandos:
 
 ```bash
-python mapa_recuadro.py "Azua" --tipo 2d
-python mapa_recuadro.py "La Vega" --tipo 3d --gpu
+python mapa_recuadro.py "Azua" --nivel provincia --tipo 2d
+python mapa_recuadro.py "La Vega" --nivel municipio --municipio "Jarabacoa" --tipo 3d --gpu
 ```
 
+Sin `--municipio`, la versión municipio usa el de mayor área de la provincia.
+
 ## Municipio de mayor área de cada provincia
+
+Es el que sale primero en la lista de la versión municipio.
 
 | Provincia | Municipio | km² |
 |---|---|---|
@@ -71,7 +80,7 @@ python mapa_recuadro.py "La Vega" --tipo 3d --gpu
 | Santo Domingo | Santo Domingo Norte | 387 |
 | Valverde | Mao | 414 |
 
-El Distrito Nacional tiene un solo municipio, así que su recuadro lo muestra entero.
+El Distrito Nacional tiene un solo municipio.
 
 ## Datos
 

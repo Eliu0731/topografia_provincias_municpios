@@ -54,3 +54,22 @@ def buscar(provincia, nombre=None):
     for t in l:
         if rl._norm(t[0]) == rl._norm(nombre): return t
     raise SystemExit(f"«{nombre}» no es un municipio de {rl.bonito(provincia)}. Son: {', '.join(t[0] for t in l)}")
+
+
+_PROVS = None
+
+
+def provincias_geoms():
+    """[(nombre bonito, geometría)] de las 32 provincias (provincias.gpkg, IGN), para el recuadro del país."""
+    global _PROVS
+    if _PROVS is None:
+        import shapely
+        from shapely.ops import unary_union
+        from pyogrio import raw
+        meta, _, geom, campos = raw.read(rl.LIMITES, force_2d=True)
+        col = campos[list(meta["fields"]).index(rl.CAMPO)]
+        g = {}
+        for gg, n in zip(geom, col):
+            if gg is not None: g.setdefault(str(n), []).append(shapely.make_valid(shapely.from_wkb(gg)))
+        _PROVS = [(rl.bonito(n), unary_union(v)) for n, v in g.items()]
+    return _PROVS

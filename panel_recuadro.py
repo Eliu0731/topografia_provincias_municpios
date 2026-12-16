@@ -1,5 +1,5 @@
-"""Panel interactivo (ipywidgets) para Colab: elegir la provincia y generar su mapa de relieve en 3D o en 2D con un recuadro
-pequeño del municipio de mayor área, al estilo de «3D elevation inset maps» de Milos Popovic.
+"""Panel interactivo (ipywidgets) para Colab con dos versiones del mapa de relieve, en 3D o en 2D, al estilo de «3D elevation inset maps»
+de Milos Popovic: la provincia con un recuadro pequeño que la ubica en el país, o el municipio elegido con un recuadro de su provincia.
 
     import panel_recuadro as pr
     pr.mostrar()
@@ -36,16 +36,16 @@ MSG_SIN_GPU = ("Esta sesión de Colab no tiene GPU y el mapa 3D usa Blender, que
                "Si de verdad quieres seguir por CPU, marca «Permitir CPU» en el panel y vuelve a generar. El tipo «2D rápido» no necesita GPU.")
 
 
-def generar_una(provincia, tipo="3d", dem="terrarium", calidad=None, municipio=None, recuadro="ubicacion", esquina="auto", tam_recuadro=0.36,
-                etiqueta=True, marcar=False, paleta="zissou", sombreado=0.8, azimut=315, titulo=None, subtitulo="", autor=None, fondo="blanco",
+def generar_una(provincia, tipo="3d", dem="terrarium", calidad=None, nivel="provincia", municipio=None, esquina="auto", tam_recuadro=0.36,
+                etiqueta=True, paleta="zissou", sombreado=0.8, azimut=315, titulo=None, subtitulo=None, autor=None, fondo="blanco",
                 leyenda=True, norte=True, factor=1.0, phi=87, luz="hdri", pueblos=0, picos=0, montanas=0, rios=False,
                 progreso=None, blender=None, gpu=None, carpeta="salidas_recuadro", trabajo="trabajo_recuadro", carpeta_datos="datos_capas"):
     """Genera UN mapa y devuelve [imagen PNG]. tipo: "3d" (Blender) o "2d" (rápido). gpu=None: Blender usa la GPU si la sesión la tiene."""
     import mapa_recuadro as mr
     if gpu is None: gpu = bool(nombre_gpu())
     lado, ancho, muestras = (CALIDAD_3D.get(calidad, (4000, 1800, 16)) if tipo == "3d" else CALIDAD_2D.get(calidad, (4000, 0, 0)))
-    return mr.generar(provincia, tipo, dem, municipio=municipio, recuadro=recuadro, esquina=esquina, tam_recuadro=tam_recuadro,
-                      etiqueta=etiqueta, marcar=marcar, paleta=paleta, sombreado=sombreado, azimut=azimut, titulo=titulo, subtitulo=subtitulo,
+    return mr.generar(provincia, tipo, dem, nivel=nivel, municipio=municipio, esquina=esquina, tam_recuadro=tam_recuadro,
+                      etiqueta=etiqueta, paleta=paleta, sombreado=sombreado, azimut=azimut, titulo=titulo, subtitulo=subtitulo,
                       autor=autor, fondo=fondo, leyenda=leyenda, norte=norte, lado=lado, ancho=ancho or 1800, muestras=muestras or 16,
                       gpu=gpu, blender=blender, factor=factor, phi=phi, luz=luz, pueblos=pueblos, picos=picos, montanas=montanas, rios=rios,
                       carpeta=carpeta, trabajo=trabajo, carpeta_datos=carpeta_datos, progreso=progreso, mostrar=False)
@@ -59,10 +59,13 @@ def mostrar(carpeta="salidas_recuadro"):
     est = {"description_width": "130px"}; ancho = lambda: W.Layout(width="460px")          # un Layout propio por control
     titulo_caja = lambda t: W.HTML(f"<b style='font:13px sans-serif'>{t}</b>")
     gris = lambda t: W.HTML(f"<span style='font:11px sans-serif;color:#777'>{t}</span>")
+    tb_ver = W.ToggleButtons(options=[("Provincia", "provincia"), ("Municipio", "municipio")], description="Versión",
+                             style={"description_width": "130px", "button_width": "150px"})
+    lbl_ver = W.HTML("")
     dd_prov = W.Dropdown(options=rl.provincias(), description="Provincia", layout=ancho(), style=est)
     dd_mun = W.Dropdown(options=[], description="Municipio", layout=ancho(), style=est)
-    lbl_mun = gris("El recuadro muestra el municipio de mayor área de la provincia (el primero de la lista, medido en metros sobre el "
-                   "límite del IGN). Puedes elegir otro; la lista va del más grande al más pequeño.")
+    lbl_mun = gris("La lista va del municipio más grande al más pequeño (área medida sobre el límite del IGN).")
+    caja_mun = W.VBox([dd_mun, lbl_mun])
 
     def llenar_municipios(_=None):
         try:
@@ -77,13 +80,11 @@ def mostrar(carpeta="salidas_recuadro"):
     dd_dem = W.Dropdown(options=list(DEMS.items()), value="terrarium", description="Relieve (DEM)", layout=ancho(), style=est)
     dd_cal = W.Dropdown(options=list(CALIDAD_3D), description="Calidad", layout=ancho(), style=est)
     # recuadro
-    dd_rec = W.Dropdown(options=[(v, k) for k, v in mr.RECUADROS.items()], value="ubicacion", description="Recuadro", layout=ancho(), style=est)
     dd_esq = W.Dropdown(options=[(v, k) for k, v in mr.ESQUINAS.items()], value="auto", description="Esquina", layout=ancho(), style=est)
     dd_tam = W.Dropdown(options=TAMANOS, value=0.36, description="Tamaño", layout=ancho(), style=est)
-    cb_etq = W.Checkbox(value=True, description="Nombre y área del municipio bajo el recuadro", indent=False)
-    cb_marcar = W.Checkbox(value=False, description="Borde rojo del municipio sobre el mapa grande", indent=False)
-    caja_rec = W.VBox([titulo_caja("Recuadro"), dd_rec, dd_esq, dd_tam, W.HBox([cb_etq, cb_marcar]),
-                       gris("«Automática» busca la esquina donde el recuadro no tapa la provincia; si ninguna está libre, lo pone al lado.")])
+    cb_etq = W.Checkbox(value=True, description="Nombre y área bajo el recuadro", indent=False)
+    caja_rec = W.VBox([titulo_caja("Recuadro"), dd_esq, dd_tam, cb_etq,
+                       gris("«Automática» busca la esquina donde el recuadro no tapa el mapa; si ninguna está libre, lo pone al lado.")])
     # relieve
     dd_pal = W.Dropdown(options=[(v, k) for k, v in rl.NOMBRES_PALETA.items()], value="zissou", description="Paleta", layout=ancho(), style=est)
     sl_som = W.FloatSlider(value=0.8, min=0.0, max=1.5, step=0.1, description="Sombreado", readout_format=".1f", layout=ancho(), style=est)
@@ -102,8 +103,8 @@ def mostrar(carpeta="salidas_recuadro"):
     dd_fondo = W.Dropdown(options=FONDOS_PANEL, value="blanco", description="Fondo", layout=ancho(), style=est)
     cp_fondo = W.ColorPicker(value="#faf9f3", description="Color propio", concise=False, layout=W.Layout(width="300px", display="none"), style=est)
     dd_fondo.observe(lambda _: setattr(cp_fondo.layout, "display", "" if dd_fondo.value == "propio" else "none"), names="value")
-    t_tit = W.Text(value="", description="Título", placeholder="vacío = el nombre de la provincia", layout=ancho(), style=est)
-    t_sub = W.Text(value="", description="Subtítulo", placeholder="opcional", layout=ancho(), style=est)
+    t_tit = W.Text(value="", description="Título", placeholder="vacío = el nombre de la provincia o del municipio", layout=ancho(), style=est)
+    t_sub = W.Text(value="", description="Subtítulo", placeholder="vacío = ninguno (en el municipio, «Provincia de …»)", layout=ancho(), style=est)
     t_aut = W.Text(value="", description="Elaboración", placeholder=f"vacío = {rl.AUTOR}", layout=ancho(), style=est)
     # capas
     cb_pueblos = W.Checkbox(value=False, description="Pueblos", indent=False); cb_picos = W.Checkbox(value=False, description="Picos", indent=False)
@@ -127,6 +128,14 @@ def mostrar(carpeta="salidas_recuadro"):
 
     def prog(f, t=""):
         barra.value = max(0.0, min(1.0, f)); etq.value = f"<span style='font:12px sans-serif;color:#333'><b>{int(barra.value * 100)} %</b> · {t}</span>"
+
+    def cambia_version(_=None):
+        es_mun = tb_ver.value == "municipio"
+        caja_mun.layout.display = "" if es_mun else "none"
+        lbl_ver.value = ("<span style='font:12px sans-serif;color:#555'>" + ("El relieve del <b>municipio</b> que elijas; en el recuadro pequeño, "
+                         "su provincia con el municipio marcado." if es_mun else "El relieve de la <b>provincia</b>; en el recuadro pequeño, "
+                         "el país completo con la provincia marcada.") + "</span>")
+    tb_ver.observe(cambia_version, names="value"); cambia_version()
 
     def cambia_tipo(_):
         es3d = tb_tipo.value == "3d"
@@ -159,11 +168,12 @@ def mostrar(carpeta="salidas_recuadro"):
                 if tipo == "3d" and estado.get("blender") is None:
                     prog(0.01, "Instalando Blender (una sola vez por sesión, ≈1 min)…")
                     print("Instalando Blender (una sola vez por sesión, ≈1 min)…"); estado["blender"] = mr.instalar_blender()
-                print(f"Generando el mapa {'3D' if tipo == '3d' else '2D'} de {dd_prov.label} con el recuadro de {dd_mun.value}…")
+                es_mun = tb_ver.value == "municipio"
+                print(f"Generando el mapa {'3D' if tipo == '3d' else '2D'} de " + (f"{dd_mun.value} (provincia {dd_prov.label})…" if es_mun else f"la provincia {dd_prov.label}…"))
                 fondo = cp_fondo.value if dd_fondo.value == "propio" else dd_fondo.value
-                arch = generar_una(prov, tipo, dd_dem.value, dd_cal.value, municipio=dd_mun.value, recuadro=dd_rec.value, esquina=dd_esq.value,
-                                   tam_recuadro=dd_tam.value, etiqueta=cb_etq.value, marcar=cb_marcar.value, paleta=dd_pal.value,
-                                   sombreado=sl_som.value, azimut=sl_az.value, titulo=t_tit.value.strip() or None, subtitulo=t_sub.value.strip(),
+                arch = generar_una(prov, tipo, dd_dem.value, dd_cal.value, nivel=tb_ver.value, municipio=(dd_mun.value if es_mun else None),
+                                   esquina=dd_esq.value, tam_recuadro=dd_tam.value, etiqueta=cb_etq.value, paleta=dd_pal.value,
+                                   sombreado=sl_som.value, azimut=sl_az.value, titulo=t_tit.value.strip() or None, subtitulo=t_sub.value.strip() or None,
                                    autor=t_aut.value.strip() or None, fondo=fondo, leyenda=cb_ley.value, norte=cb_norte.value,
                                    factor=sl_fac.value, phi=sl_phi.value, luz=dd_luz.value,
                                    pueblos=(n_pue.value if cb_pueblos.value else 0), picos=(n_pic.value if cb_picos.value else 0),
@@ -187,14 +197,14 @@ def mostrar(carpeta="salidas_recuadro"):
         with out:
             if hist.value: descargar([os.path.join(carpeta, hist.value)])
     b_redesc.on_click(redescargar); refrescar_hist(); llenar_municipios()
-    panel = W.VBox([W.HTML("<h3>Relieve 3D de la provincia con recuadro del municipio</h3><div style='font:12px sans-serif;color:#555'>Elige la provincia; "
-                           "el recuadro pequeño muestra su municipio de mayor área. Elige el tipo de mapa y las capas que quieras y pulsa "
-                           "<b>Generar mapa</b>. Puedes repetir con otra provincia las veces que quieras.</div>"),
-                    dd_prov, dd_mun, lbl_mun, tb_tipo, dd_dem, dd_cal, caja_rec, caja_relieve, caja_3d, dd_fondo, cp_fondo, t_tit, t_sub, t_aut,
+    panel = W.VBox([W.HTML("<h3>Relieve 3D de provincias y municipios con recuadro</h3><div style='font:12px sans-serif;color:#555'>Elige la versión, "
+                           "la provincia (y el municipio, en la versión municipio), el tipo de mapa y las capas que quieras, y pulsa "
+                           "<b>Generar mapa</b>. Puedes repetir las veces que quieras.</div>"),
+                    tb_ver, lbl_ver, dd_prov, caja_mun, tb_tipo, dd_dem, dd_cal, caja_rec, caja_relieve, caja_3d, dd_fondo, cp_fondo, t_tit, t_sub, t_aut,
                     capas_caja, html_gpu, W.HBox([cb_cpu, cb_desc]), b_gen, barra, etq, out, W.HBox([hist, b_redesc])])
     display(panel)
-    return dict(provincia=dd_prov, municipio=dd_mun, tipo=tb_tipo, dem=dd_dem, calidad=dd_cal, generar=generar, panel=panel,
-                recuadro=dict(modo=dd_rec, esquina=dd_esq, tamano=dd_tam, etiqueta=cb_etq, marcar=cb_marcar),
+    return dict(version=tb_ver, provincia=dd_prov, municipio=dd_mun, tipo=tb_tipo, dem=dd_dem, calidad=dd_cal, generar=generar, panel=panel,
+                recuadro=dict(esquina=dd_esq, tamano=dd_tam, etiqueta=cb_etq),
                 relieve=dict(paleta=dd_pal, sombreado=sl_som, azimut=sl_az, leyenda=cb_ley, norte=cb_norte),
                 estilo=dict(exageracion=sl_fac, camara=sl_phi, luz=dd_luz, fondo=dd_fondo, color_propio=cp_fondo),
                 textos=dict(titulo=t_tit, subtitulo=t_sub, autor=t_aut),

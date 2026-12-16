@@ -1,15 +1,20 @@
-"""Relieve 3D de una provincia de RD con su municipio más grande en un recuadro, en 3D con Blender o en 2D rápido.
+"""Relieve 3D de una provincia o de un municipio de RD con un recuadro pequeño que lo ubica, en 3D con Blender o en 2D rápido.
 
     import mapa_recuadro as mr
-    mr.generar("Azua", tipo="2d")                                                   # en segundos, sin GPU
-    mr.generar("Azua", tipo="3d", blender=mr.instalar_blender(), gpu=True)          # Blender/Cycles en la GPU
-    mr.generar("Azua", tipo="2d", recuadro="relieve")                               # el recuadro muestra el relieve del municipio
+    mr.generar("Azua", tipo="2d")                                                     # la provincia, con el país en el recuadro
+    mr.generar("Azua", tipo="2d", nivel="municipio", municipio="Padre Las Casas")     # el municipio, con su provincia en el recuadro
+    mr.generar("Azua", tipo="3d", blender=mr.instalar_blender(), gpu=True)            # Blender/Cycles en la GPU
+
+Dos versiones:
+- «provincia»: el relieve de la provincia; en el recuadro, el país entero en gris con los límites provinciales, la provincia en rojo suave
+  y su marco rojo.
+- «municipio»: el relieve del municipio elegido; en el recuadro, su provincia en gris con los límites municipales, el municipio en rojo suave
+  y su marco rojo.
 
 Réplica en Python de 3d-elevation-inset-maps de Milos Popovic (R: ggplot2 + rayshader::plot_gg + render_highquality + magick):
 - el relieve de la región en la paleta «Zissou 1» (hcl.colors), de la altura mínima a la máxima, con la leyenda «Elevación (m)» arriba a la izquierda;
 - render con la luz de entorno del HDRI «Photo Studio Loft Hall» de Poly Haven más un sol del noroeste (light = TRUE), cámara casi cenital (phi = 87);
-- el recuadro abajo a la derecha, como su mapa de Italia con Sicilia: aquí la provincia en gris, con el marco gris de la provincia y el marco
-  rojo del municipio de mayor área (o, si se elige, el relieve del municipio).
+- el recuadro abajo a la derecha, como su mapa de Italia con Sicilia (el país en gris y el marco rojo de la región).
 Si la esquina del recuadro tapa el mapa, se busca otra esquina libre o se pone al lado. Encima se pueden poner pueblos, picos, montañas y ríos
 (capas.py, capas_geo.py). Se guarda solo la imagen PNG.
 """
@@ -32,7 +37,7 @@ MAX_VERTICES = 3.5e6
 FONDOS = {"blanco": (255, 255, 255), "crema": (245, 240, 228), "gris claro": (231, 231, 228), "arena": (236, 226, 205),
           "gris oscuro": (44, 46, 50), "azul noche": (20, 29, 44), "negro": (12, 12, 14)}
 ROJO = (226, 34, 34)
-RECUADROS = {"ubicacion": "Ubicación del municipio en la provincia (como Milos)", "relieve": "Relieve del municipio"}
+NIVELES = {"provincia": "Provincia (recuadro: el país)", "municipio": "Municipio (recuadro: su provincia)"}
 ESQUINAS = {"auto": "automática (la más libre)", "ab_der": "abajo a la derecha (como Milos)", "ab_izq": "abajo a la izquierda",
             "ar_der": "arriba a la derecha", "ar_izq": "arriba a la izquierda"}
 
@@ -108,16 +113,29 @@ def informar_dispositivo(salida_blender, pedida_gpu=False):
 
 
 # ---------------------------------------------------------------- datos
-def preparar(provincia, dem="terrarium", res=None, trabajo="trabajo_recuadro", progreso=None, municipio=None):
-    """Límite IGN de la provincia + rejilla + DEM + el municipio del recuadro (el de mayor área si no se da otro)."""
+def preparar(provincia, dem="terrarium", res=None, trabajo="trabajo_recuadro", progreso=None, municipio=None, nivel="provincia"):
+    """Zona del mapa grande (la provincia, o un municipio de ella con nivel="municipio"; sin nombre, el de mayor área), su rejilla y su DEM,
+    y lo que lleva el recuadro: el país o la provincia, con sus límites internos."""
     P = progreso or (lambda f, t="": None)
     P(0.03, "Leyendo los límites de la provincia y sus municipios (IGN)…")
     res = int(res or rl.RES_DEM.get(str(dem), 30)); provincia = rl.nombre_oficial(provincia)
-    geom = rl.limite(provincia); R = rl.rejilla(geom, res); nombre = rl.slug(provincia)
-    muns = mu.lista(provincia)
-    nm, km2, gm = mu.buscar(provincia, municipio)
-    print(f"{rl.bonito(provincia)}: {R['W'] * R['RES'] / 1000:.0f}×{R['H'] * R['RES'] / 1000:.0f} km, rejilla {R['W']}×{R['H']} a {R['RES']:.0f} m; "
-          f"{len(muns)} municipios; recuadro: {nm} ({_num(km2)} km²{', el de mayor área' if nm == muns[0][0] else ''})")
+    gprov = rl.limite(provincia); prov = rl.bonito(provincia)
+    if nivel == "municipio":
+        muns = mu.lista(provincia)
+        nm, km2, geom = mu.buscar(provincia, municipio)
+        nombre = f"{rl.slug(provincia)}_{rl.slug(nm)}"
+        texto = dict(titulo=nm, subtitulo=f"Provincia de {prov}" if rl._norm(nm) != rl._norm(prov) else "",
+                     rot1=f"Provincia de {prov}", rot2=f"{nm} · {_num(km2)} km²")
+        ctx, partes = gprov, [g for _, _, g in muns]
+        desc = f"municipio {nm} ({_num(km2)} km²{', el de mayor área' if nm == muns[0][0] else ''}); recuadro: la provincia"
+    else:
+        from shapely.ops import unary_union
+        provs = mu.provincias_geoms(); geom = gprov; km2 = gprov.area / 1e6; nombre = rl.slug(provincia)
+        texto = dict(titulo=prov, subtitulo="", rot1="República Dominicana", rot2=f"{prov} · {_num(km2)} km²")
+        ctx, partes = unary_union([g for _, g in provs]), [g for _, g in provs]
+        desc = f"provincia ({_num(km2)} km²); recuadro: el país"
+    R = rl.rejilla(geom, res)
+    print(f"{texto['titulo']}: {R['W'] * R['RES'] / 1000:.0f}×{R['H'] * R['RES'] / 1000:.0f} km, rejilla {R['W']}×{R['H']} a {R['RES']:.0f} m; {desc}")
     frac = rl.mascara(geom, R); dentro = frac > 0.5
     P(0.08, f"Descargando el relieve ({rl.nombre_dem(dem)}; la primera vez tarda, luego queda en caché)…")
     z = rl.dem(R, dem, trabajo, nombre, progreso=P)
@@ -127,8 +145,8 @@ def preparar(provincia, dem="terrarium", res=None, trabajo="trabajo_recuadro", p
     lo, hi = float(np.percentile(v, 0.01)), float(np.nanmax(v))
     z = np.maximum(z, lo)
     print(f"alturas de {lo:.0f} a {hi:.0f} m")
-    return dict(provincia=provincia, nombre=nombre, geom=geom, R=R, frac=frac, dentro=dentro, z=z, dem=dem, limites=(lo, hi),
-                municipio=nm, mun_km2=km2, mun_geom=gm, es_mayor=(nm == muns[0][0]), muns=muns)
+    return dict(provincia=provincia, nivel=nivel, nombre=nombre, geom=geom, R=R, frac=frac, dentro=dentro, z=z, dem=dem, limites=(lo, hi),
+                ctx=ctx, partes=partes, km2=km2, **texto)
 
 
 def limpiar_dem(z, minimo=-60.0):
@@ -223,10 +241,9 @@ def _rasterizar(geoms, x0, y1, paso, w, h):
 
 
 def _rotulo_recuadro(D, ancho, S, T, etiqueta=True):
-    """Texto bajo el recuadro: «Municipio más grande» y el nombre con su área."""
+    """Texto bajo el recuadro: dónde está (el país o la provincia) y el nombre con su área."""
     if not etiqueta: return None
-    l1 = "Municipio de mayor área" if D["es_mayor"] else "Municipio"
-    l2 = f"{D['municipio']} · {D['mun_km2']:,.0f} km²".replace(",", " ")
+    l1, l2 = D["rot1"], D["rot2"]
     f1, f2 = fuente("Light", 46 * S), fuente("Medium", 58 * S)
     tmp = ImageDraw.Draw(Image.new("RGB", (8, 8)))
     w = int(max(tmp.textlength(l1, font=f1), tmp.textlength(l2, font=f2)) + 10)
@@ -238,56 +255,31 @@ def _rotulo_recuadro(D, ancho, S, T, etiqueta=True):
 
 
 def recuadro_ubicacion(D, alto, S, T, etiqueta=True, ss=2):
-    """Como el recuadro de Italia en el mapa de Milos: la provincia en gris (con los límites municipales en blanco), el marco gris de la
-    provincia y el marco rojo del municipio; el municipio va además relleno de rojo suave. Devuelve una imagen RGBA."""
-    g, gm = D["geom"], D["mun_geom"]
+    """Como el recuadro de Italia en el mapa de Milos: el país (o la provincia) en gris, con sus límites internos en blanco y su marco gris;
+    la zona del mapa grande rellena de rojo suave y con su marco rojo. Devuelve una imagen RGBA."""
+    g, gm = D["ctx"], D["geom"]
     x0, y0, x1, y1 = g.bounds; pad = 0.015 * max(x1 - x0, y1 - y0)
     x0, y0, x1, y1 = x0 - pad, y0 - pad, x1 + pad, y1 + pad
     paso = (y1 - y0) / (alto * ss); w, h = max(2, int(round((x1 - x0) / paso))), int(alto * ss)
-    prov = _rasterizar([g], x0, y1, paso, w, h); mun = _rasterizar([gm], x0, y1, paso, w, h)
+    fondo_ = _rasterizar([g], x0, y1, paso, w, h); sel = _rasterizar([gm], x0, y1, paso, w, h)
     a = np.zeros((h, w, 4), np.uint8)
-    a[prov] = T["gris"] + (255,)
+    a[fondo_] = T["gris"] + (255,)
     tinte = np.array(ROJO, np.float32) * 0.35 + np.array(T["gris"], np.float32) * 0.65
-    a[mun & prov] = tuple(int(v) for v in tinte) + (255,)
+    a[sel & fondo_] = tuple(int(v) for v in tinte) + (255,)
     im = Image.fromarray(a, "RGBA"); dr = ImageDraw.Draw(im)
     P = lambda x, y: ((x - x0) / paso, (y1 - y) / paso)
-    lw = max(1, int(round(2.2 * S * ss)))
-    for _, _, gg in D["muns"]:                                                   # límites municipales finos en blanco
+    lw = max(1, int(round((1.6 if D["nivel"] == "provincia" else 2.2) * S * ss)))
+    for gg in D["partes"]:                                                       # límites internos finos en blanco
         for p in _partes(gg):
             dr.line([P(x, y) for x, y in np.asarray(p.exterior.coords)[:, :2]], fill=T["linea"] + (255,), width=lw)
     for p in _partes(g):
         dr.line([P(x, y) for x, y in np.asarray(p.exterior.coords)[:, :2]], fill=T["linea"] + (255,), width=2 * lw)
-    m = max(1, int(round(5 * S * ss)))                                           # marco gris de la provincia (linewidth = 1)
+    m = max(1, int(round(5 * S * ss)))                                           # marco gris (linewidth = 1)
     dr.rectangle([m // 2, m // 2, w - 1 - m // 2, h - 1 - m // 2], outline=T["gris"] + (255,), width=m)
-    bx0, by0, bx1, by1 = gm.bounds; q = m * 1.5                                    # marco rojo del municipio (linewidth = 1.5)
+    bx0, by0, bx1, by1 = gm.bounds; q = m * 1.5                                    # marco rojo de la zona (linewidth = 1.5)
     (px0, py1), (px1, py0) = P(bx0, by0), P(bx1, by1)
     dr.rectangle([max(q / 2, px0 - q), max(q / 2, py0 - q), min(w - 1 - q / 2, px1 + q), min(h - 1 - q / 2, py1 + q)], outline=ROJO + (255,), width=int(q))
     im = im.resize((max(2, w // ss), alto), Image.LANCZOS)
-    return _con_rotulo(im, _rotulo_recuadro(D, im.width, S, T, etiqueta))
-
-
-def recuadro_relieve(D, alto, S, T, paleta="zissou", sombreado=0.8, azimut=315, etiqueta=True):
-    """El relieve del municipio (mismos colores y escala que el mapa grande) con el resto de la provincia alrededor en gris, dentro de un marco."""
-    R = D["R"]; gm = D["mun_geom"]
-    x0, y0, x1, y1 = gm.bounds; pad = 0.06 * max(x1 - x0, y1 - y0)
-    c0 = max(0, int((x0 - pad - R["X0"]) // R["RES"])); c1 = min(R["W"], int(math.ceil((x1 + pad - R["X0"]) / R["RES"])))
-    r0 = max(0, int((R["Y1"] - (y1 + pad)) // R["RES"])); r1 = min(R["H"], int(math.ceil((R["Y1"] - (y0 - pad)) / R["RES"])))
-    z = D["z"][r0:r1, c0:c1]; fp = D["frac"][r0:r1, c0:c1]
-    Rs = dict(X0=R["X0"] + c0 * R["RES"], Y1=R["Y1"] - r0 * R["RES"], W=c1 - c0, H=r1 - r0, RES=R["RES"])
-    fm = rl.mascara(gm, Rs)
-    f = alto / z.shape[0]; w = max(2, int(round(z.shape[1] * f)))
-    zr = _redimensionar(z, w, alto, Image.BICUBIC if f > 1 else Image.BOX); cs = R["RES"] / f
-    fm = np.clip(_redimensionar(fm, w, alto, Image.BILINEAR), 0, 1); fp = np.clip(_redimensionar(fp, w, alto, Image.BILINEAR), 0, 1)
-    col = colorear(zr, cs, D["limites"], paleta, max(0.6, sombreado), azimut)
-    hs = sombra(ndi.gaussian_filter(zr, 0.7), cs, azimut, 45, 2.0)
-    gris = np.array(T["gris"], np.float32) * np.clip(0.75 + 0.5 * (hs - 0.7), 0.55, 1.1)[..., None]
-    rgb = col * fm[..., None] + gris * (1 - fm[..., None])
-    fondo = np.array(T["fondo"], np.float32)
-    rgb = rgb * fp[..., None] + fondo * (1 - fp[..., None])                    # fuera de la provincia: el fondo
-    im = Image.fromarray(np.dstack([np.clip(rgb, 0, 255).astype(np.uint8), np.full(zr.shape, 255, np.uint8)]), "RGBA")
-    im = contorno(im, gm, Rs["X0"], Rs["Y1"], cs, ROJO, max(2, 4 * S))
-    dr = ImageDraw.Draw(im); m = max(2, int(round(5 * S)))
-    dr.rectangle([m // 2, m // 2, im.width - 1 - m // 2, im.height - 1 - m // 2], outline=T["gris"] + (255,), width=m)
     return _con_rotulo(im, _rotulo_recuadro(D, im.width, S, T, etiqueta))
 
 
@@ -362,7 +354,7 @@ def disposicion(mapa, m_px, D, recuadro, leyenda=True, norte=True, esquina="auto
         sitio_l = None
         for e in ["ar_izq", "ar_der", "ab_izq"]:
             b = caja(e, L["w"] + 2 * mg, L["h"] + 2 * mg)
-            if cob(b) < 0.03 and not any(pisa(b, d) for d in out["dentro"]):
+            if cob(b) < 0.008 and not any(pisa(b, d) for d in out["dentro"]):
                 sitio_l = (e, (b[0] + mg, b[1] + mg)); out["dentro"].append(b); break
         out["leyenda"] = sitio_l or ("fuera_izq", (-L["w"] - int(90 * S), int(40 * S)))
     if norte:
@@ -372,7 +364,7 @@ def disposicion(mapa, m_px, D, recuadro, leyenda=True, norte=True, esquina="auto
         sitio_n = None
         for e in ["ab_izq", "ab_der", "ar_der"]:
             b = caja(e, bw_ + mg, bh_ + mg)
-            if cob(b) < 0.02 and not any(pisa(b, d) for d in out["dentro"]):
+            if cob(b) < 0.006 and not any(pisa(b, d) for d in out["dentro"]):
                 sitio_n = (e, (b[0] + (mg if e.endswith("izq") else 0), b[1])); out["dentro"].append(b); break
         out["norte"] = sitio_n or ("fuera_abajo", (0, mh + int(60 * S)))
     return out
@@ -434,8 +426,8 @@ def componer(mapa, m_px, D, disp, recuadro, titulo, subtitulo, pie, paleta, fond
 
 
 def _textos(D, titulo, subtitulo, autor, extras=()):
-    titulo = rl.bonito(D["provincia"]) if titulo is None else titulo
-    subtitulo = subtitulo or ""
+    titulo = D["titulo"] if titulo is None else titulo
+    subtitulo = D["subtitulo"] if subtitulo is None else subtitulo
     pie = (f"Fuente: {rl.nombre_dem(D['dem'])}" + "".join(f"; {e}" for e in extras) + f" | Límites: {rl.FUENTE_LIMITE}"
            + (f" | {autor}" if autor else "") + f" | {rl.INSPIRACION}")
     return titulo, subtitulo, pie
@@ -554,23 +546,23 @@ def altura_dem(D, trabajo="trabajo_recuadro", radio=1000.0, fuente_dem=PICOS_DEM
 
 
 # ---------------------------------------------------------------- todo junto
-def generar(provincia, tipo="3d", dem="terrarium", res=None, municipio=None, recuadro="ubicacion", esquina="auto", tam_recuadro=0.36,
-            etiqueta=True, marcar=False, paleta="zissou", sombreado=0.8, azimut=315, titulo=None, subtitulo="", autor=None, fondo="blanco",
+def generar(provincia, tipo="3d", dem="terrarium", res=None, nivel="provincia", municipio=None, esquina="auto", tam_recuadro=0.36,
+            etiqueta=True, paleta="zissou", sombreado=0.8, azimut=315, titulo=None, subtitulo=None, autor=None, fondo="blanco",
             leyenda=True, norte=True, lado=4000, ancho=2400, muestras=32, gpu=False, blender=None, factor=1.0, phi=87, luz="hdri",
             pueblos=0, picos=0, montanas=0, rios=False, carpeta="salidas_recuadro", trabajo="trabajo_recuadro", carpeta_datos="datos_capas",
             progreso=None, mostrar=True, render_existente=None):
     """Genera el mapa y devuelve [imagen PNG].
     tipo: "3d" (Blender/Cycles) o "2d" (rápido). dem: "terrarium" (AWS, como elevatr de Milos), "cop30" o "gem15".
-    municipio: el del recuadro (None = el de mayor área). recuadro: "ubicacion" (la provincia en gris con el marco rojo del municipio, como Milos)
-    o "relieve" (el relieve del municipio). esquina: "auto", "ab_der", "ab_izq", "ar_der" o "ar_izq". tam_recuadro: alto del recuadro respecto
-    al mapa. etiqueta: nombre y área del municipio bajo el recuadro. marcar: borde rojo del municipio sobre el mapa grande.
+    nivel: "provincia" (el relieve de la provincia; en el recuadro, el país) o "municipio" (el relieve de `municipio`, o del de mayor área
+    si no se da; en el recuadro, su provincia). esquina: "auto", "ab_der", "ab_izq", "ar_der" o "ar_izq". tam_recuadro: alto del recuadro
+    respecto al mapa. etiqueta: texto bajo el recuadro. titulo / subtitulo: None = automáticos; "" = sin ellos.
     paleta: ver relieve.PALETAS ("zissou" = Milos). sombreado: luces y sombras del 2D (0 = colores planos). Solo 3D: factor de exageración,
     phi (inclinación de la cámara; 87 como Milos), luz ("hdri" = HDRI + sol como Milos, o "sol").
     Capas: pueblos (cuántos), picos (cuántos, con su altura), montanas (cuántas sierras), rios (sí/no)."""
     P = progreso or (lambda f, t="": None)
     autor = autor or rl.AUTOR
     os.makedirs(carpeta, exist_ok=True)
-    D = preparar(provincia, dem, res, trabajo, P, municipio)
+    D = preparar(provincia, dem, res, trabajo, P, municipio, nivel)
     fnt = lambda negrita, px: fuente("Medium" if negrita else "Regular", px)
     hay = cc.hay_capas(pueblos, picos, montanas, rios, False)
     extras = cc.fuentes_capas(pueblos, picos, montanas, rios, False) if hay else []
@@ -585,29 +577,24 @@ def generar(provincia, tipo="3d", dem="terrarium", res=None, municipio=None, rec
             c0, r0 = max(0, xs_.min() - mg), max(0, ys_.min() - mg)
             mapa = mapa.crop((c0, r0, min(mapa.width, xs_.max() + mg + 1), min(mapa.height, ys_.max() + mg + 1)))
             X0, Y1 = X0 + c0 * m_px, Y1 - r0 * m_px
-        if marcar: mapa = contorno(mapa, D["mun_geom"], X0, Y1, m_px, ROJO, max(3, 5 * max(mapa.size) / 4000))
-        sal = os.path.join(carpeta, f"recuadro_{D['nombre']}_2d.png")
+        sal = os.path.join(carpeta, f"{nivel}_{D['nombre']}_2d.png")
     else:
         def sobre_textura(tex, X0_, Y1_, m_tex):
             u = max(tex.size) / 4000.0
             if rios: tex = cc.dibujar(tex, D["geom"], X0_, Y1_, m_tex, u, fnt, carpeta_datos, D["nombre"], 0, 0, 0, True, False, que="fondo")
-            if marcar: tex = contorno(tex, D["mun_geom"], X0_, Y1_, m_tex, ROJO, max(3, 6 * u))
             return tex
         P(0.40, "Preparando la textura y renderizando con Blender (GPU)…" if gpu else "Preparando la textura y renderizando con Blender…")
         mapa, m_px, proyectar = mapa_3d(D, trabajo, paleta, azimut, sombreado * 0.3, lado_textura=max(lado, 2 * ancho), ancho=ancho,
                                         muestras=muestras, gpu=gpu, blender=blender, factor=factor, phi=phi, luz=luz,
-                                        render_existente=render_existente, sobre_textura=(sobre_textura if (rios or marcar) else None))
+                                        render_existente=render_existente, sobre_textura=(sobre_textura if rios else None))
         X0 = Y1 = 0
-        sal = os.path.join(carpeta, f"recuadro_{D['nombre']}_3d.png")
+        sal = os.path.join(carpeta, f"{nivel}_{D['nombre']}_3d.png")
     S = max(mapa.size) / 4000.0
-    P(0.80, "Armando el recuadro del municipio…")
+    P(0.80, "Armando el recuadro del país…" if nivel == "provincia" else "Armando el recuadro de la provincia…")
     alto = int(max(300 * S, tam_recuadro * mapa.height))
-    ins = (recuadro_relieve(D, alto, S, T, paleta, sombreado, azimut, etiqueta) if recuadro == "relieve"
-           else recuadro_ubicacion(D, alto, S, T, etiqueta))
-    if ins.width > 0.55 * mapa.width:                                            # provincias muy anchas: que el recuadro no sea más ancho que medio mapa
-        f = 0.55 * mapa.width / ins.width
-        ins = (recuadro_relieve(D, int(alto * f), S, T, paleta, sombreado, azimut, etiqueta) if recuadro == "relieve"
-               else recuadro_ubicacion(D, int(alto * f), S, T, etiqueta))
+    ins = recuadro_ubicacion(D, alto, S, T, etiqueta)
+    if ins.width > 0.55 * mapa.width:                                            # recuadros muy anchos (el país): que no pase de medio mapa
+        ins = recuadro_ubicacion(D, int(alto * 0.55 * mapa.width / ins.width), S, T, etiqueta)
     disp = disposicion(mapa, m_px, D, ins, leyenda, norte, esquina, S)
     encima = None
     if pueblos or picos or montanas or (rios and tipo == "2d"):
@@ -634,9 +621,9 @@ def generar(provincia, tipo="3d", dem="terrarium", res=None, municipio=None, rec
 if __name__ == "__main__":
     import argparse
     ap = argparse.ArgumentParser(); ap.add_argument("provincia"); ap.add_argument("--tipo", default="2d", choices=["2d", "3d"])
-    ap.add_argument("--dem", default="terrarium"); ap.add_argument("--municipio"); ap.add_argument("--recuadro", default="ubicacion", choices=list(RECUADROS))
-    ap.add_argument("--esquina", default="auto", choices=list(ESQUINAS)); ap.add_argument("--tam", type=float, default=0.36)
-    ap.add_argument("--marcar", action="store_true"); ap.add_argument("--paleta", default="zissou", choices=list(rl.PALETAS))
+    ap.add_argument("--nivel", default="provincia", choices=list(NIVELES)); ap.add_argument("--municipio")
+    ap.add_argument("--dem", default="terrarium"); ap.add_argument("--esquina", default="auto", choices=list(ESQUINAS)); ap.add_argument("--tam", type=float, default=0.36)
+    ap.add_argument("--paleta", default="zissou", choices=list(rl.PALETAS))
     ap.add_argument("--sombreado", type=float, default=0.8); ap.add_argument("--fondo", default="blanco"); ap.add_argument("--lado", type=int, default=4000)
     ap.add_argument("--gpu", action="store_true"); ap.add_argument("--blender"); ap.add_argument("--ancho", type=int, default=2400)
     ap.add_argument("--muestras", type=int, default=32); ap.add_argument("--factor", type=float, default=1.0); ap.add_argument("--phi", type=float, default=87)
@@ -644,6 +631,6 @@ if __name__ == "__main__":
     ap.add_argument("--pueblos", type=int, default=0); ap.add_argument("--picos", type=int, default=0); ap.add_argument("--montanas", type=int, default=0)
     ap.add_argument("--rios", action="store_true")
     a = ap.parse_args()
-    generar(a.provincia, a.tipo, a.dem, municipio=a.municipio, recuadro=a.recuadro, esquina=a.esquina, tam_recuadro=a.tam, marcar=a.marcar,
+    generar(a.provincia, a.tipo, a.dem, nivel=a.nivel, municipio=a.municipio, esquina=a.esquina, tam_recuadro=a.tam,
             paleta=a.paleta, sombreado=a.sombreado, fondo=a.fondo, lado=a.lado, ancho=a.ancho, muestras=a.muestras, gpu=a.gpu, blender=a.blender,
             factor=a.factor, phi=a.phi, luz=a.luz, titulo=a.titulo, mostrar=False, pueblos=a.pueblos, picos=a.picos, montanas=a.montanas, rios=a.rios)
