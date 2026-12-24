@@ -45,13 +45,20 @@ def _a_utm(gn_rows):
     return out
 
 
-def _min_sep(cands, geom, n, sep_m):
-    """De `cands` (ordenados del mejor al peor), hasta n puntos dentro de `geom` separados al menos `sep_m` entre sí."""
-    sel = []
+def _clave(nom):
+    import unicodedata
+    return " ".join(unicodedata.normalize("NFD", str(nom)).encode("ascii", "ignore").decode().lower().split())
+
+
+def _min_sep(cands, geom, n, sep_m, unico=False):
+    """De `cands` (ordenados del mejor al peor), hasta n puntos dentro de `geom` separados al menos `sep_m` entre sí.
+    unico: un nombre solo una vez (se queda el primero, el mejor), para no rotular dos «Loma de los Pinos» en el mismo mapa."""
+    sel = []; vistos = set()
     for c in cands:
         x, y = c[4], c[5]
         if not geom.contains(_punto(x, y)): continue
-        if all(math.hypot(x - s[4], y - s[5]) > sep_m for s in sel): sel.append(c)
+        if unico and _clave(c[0]) in vistos: continue
+        if all(math.hypot(x - s[4], y - s[5]) > sep_m for s in sel): sel.append(c); vistos.add(_clave(c[0]))
         if len(sel) >= n: break
     return sel
 
@@ -100,7 +107,7 @@ def cimas(geom, carpeta_datos, n=4, altura=None):
         gn.sort(key=lambda c: (c[0] not in nombres, -(c[3] or 0)))          # los corregidos primero, luego los más altos
         # la cumbre puede caer justo en el borde (una divisoria): se acepta hasta 300 m fuera del límite; los picos que van a dar
         # a la misma cumbre (o a menos de 6 km) se quedan en uno solo
-        return [(c[0], c[3], c[4], c[5]) for c in _min_sep(gn, geom.buffer(300), n, 6000)]
+        return [(c[0], c[3], c[4], c[5]) for c in _min_sep(gn, geom.buffer(300), n, 6000, unico=True)]
     except Exception as e:
         print("  (picos no disponibles:", repr(e)[:90], ")"); return []
 
@@ -110,7 +117,7 @@ def montanas(geom, carpeta_datos, n=3):
     try:
         gn = _a_utm([r for r in _geonames(carpeta_datos) if r[7] == "MTS"])
         gn.sort(key=lambda c: -c[2])                                                  # sin altitud propia: por "población" asociada (desempate estable)
-        return [(c[0], c[4], c[5]) for c in _min_sep(gn, geom, n, 12000)]
+        return [(c[0], c[4], c[5]) for c in _min_sep(gn, geom, n, 12000, unico=True)]
     except Exception as e:
         print("  (montañas no disponibles:", repr(e)[:90], ")"); return []
 

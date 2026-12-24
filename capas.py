@@ -68,6 +68,8 @@ def dibujar(img, geom, X0, Y1, m_px, u, fnt, carpeta_datos="datos_capas", slug="
 
     ocupado = ocupado if ocupado is not None else []                                # cajas de rótulos y marcas ya puestos, para que no se pisen
 
+    bd = 40 * u                                                                     # los rótulos no se pegan al borde de la imagen
+
     def libre(b): return all(b[2] < o[0] or b[0] > o[2] or b[3] < o[1] or b[1] > o[3] for o in ocupado)
 
     def rotulo(x, y, t, fo, fill, lado="der", marca=None, dist=0, r_marca=0):
@@ -83,7 +85,7 @@ def dibujar(img, geom, X0, Y1, m_px, u, fnt, carpeta_datos="datos_capas", slug="
                          "arr": ((px, py - dist), "md"), "aba": ((px, py + dist), "ma")}[lad]
             b = dr.textbbox(xy, t, font=fo, anchor=ancla, stroke_width=max(2, int(fo.size * 0.12)))
             b = (b[0] - 4 * u, b[1] - 4 * u, b[2] + 4 * u, b[3] + 4 * u)
-            if libre(b) and b[0] > cx0 and b[2] < cx1 and b[1] > cy0 and b[3] < cy1:
+            if libre(b) and b[0] > cx0 + bd and b[2] < cx1 - bd and b[1] > cy0 + bd and b[3] < cy1 - bd:
                 ocupado.append(b)
                 if r_marca: ocupado.append(bm)
                 _texto_halo(dr, xy, t, fo, fill, (255, 255, 255, 235), ancla); return True

@@ -319,54 +319,73 @@ def _num(v): return f"{v:,.0f}".replace(",", " ")
 
 def disposicion(mapa, m_px, D, recuadro, leyenda=True, norte=True, esquina="auto", S=None):
     """Dónde va cada pieza respecto al mapa (píxeles del mapa; negativas o más allá del borde = fuera del mapa, en una columna aparte).
-    El recuadro va en la esquina pedida (o en la más libre, empezando por abajo a la derecha como Milos); si tapa el relieve, al lado."""
+    Ninguna pieza toca el relieve ni su sombra: se prueba primero cada esquina, luego posiciones a lo largo de los bordes, y si
+    no hay hueco libre la pieza va fuera del relieve (el lienzo se amplía)."""
     mw, mh = mapa.size; S = S or max(mw, mh) / 4000.0
-    al = np.asarray(mapa)[..., 3] > 60
     mg = int(30 * S)
+    # máscara del relieve y de su sombra visible, ampliada con un margen, y su imagen integral para medir cajas al instante
+    al = np.asarray(mapa)[..., 3] > 25
+    holgura = max(int(1.5 * mg), int(0.035 * max(mw, mh)))                     # aire mínimo entre una pieza y el relieve
+    al = ndi.binary_dilation(al, iterations=holgura) if al.any() else al
+    ii = np.zeros((mh + 1, mw + 1), np.int64); ii[1:, 1:] = al.astype(np.int64).cumsum(0).cumsum(1)
 
-    def cob(b):
+    def ocupa(b):
         x0, y0, x1, y1 = [int(round(v)) for v in b]
         x0, y0, x1, y1 = max(0, x0), max(0, y0), min(mw, x1), min(mh, y1)
-        if x1 <= x0 or y1 <= y0: return 0.0
-        return float(al[y0:y1, x0:x1].mean())
-
-    def caja(nombre, w, h):
-        return {"ab_der": (mw - w, mh - h, mw, mh), "ab_izq": (0, mh - h, w, mh), "ar_der": (mw - w, 0, mw, h), "ar_izq": (0, 0, w, h)}[nombre]
+        if x1 <= x0 or y1 <= y0: return 0
+        return int(ii[y1, x1] - ii[y0, x1] - ii[y1, x0] + ii[y0, x0])
 
     def pisa(a, b): return not (a[2] <= b[0] or a[0] >= b[2] or a[3] <= b[1] or a[1] >= b[3])
+
+    def candidatos(w, h, esquinas):
+        """Cajas de w×h pegadas al borde: primero las esquinas pedidas y luego, desde cada una, deslizándose por sus dos bordes."""
+        paso = max(4, int(min(w, h) * 0.08)); vistos = set()
+        for e in esquinas:
+            x = 0 if e.endswith("izq") else mw - w; y = 0 if e.startswith("ar") else mh - h
+            yield e, (x, y)
+        for e in esquinas:
+            x = 0 if e.endswith("izq") else mw - w; y = 0 if e.startswith("ar") else mh - h
+            dx = paso if e.endswith("izq") else -paso; dy = paso if e.startswith("ar") else -paso
+            for k in range(1, 1 + max(mw, mh) // paso):
+                for c in ((x + k * dx, y), (x, y + k * dy)):
+                    if 0 <= c[0] <= mw - w and 0 <= c[1] <= mh - h and c not in vistos:
+                        vistos.add(c); yield e, c
+
+    def buscar(w, h, esquinas, dentro):
+        for e, (x, y) in candidatos(w, h, esquinas):
+            b = (x, y, x + w, y + h)
+            if ocupa(b) == 0 and not any(pisa(b, d) for d in dentro): return e, b
+        return None
+
     out = dict(S=S, dentro=[])
     iw, ih = recuadro.size
-    orden = ["ab_der", "ab_izq", "ar_der", "ar_izq"] if esquina in (None, "", "auto") else [esquina]
-    sitio = None
-    for e in orden:
-        b = caja(e, iw + mg, ih + mg)
-        if cob(b) < 0.035: sitio = (e, (b[0] + (mg if e.endswith("izq") else 0), b[1] + (mg if e.startswith("ar") else 0))); break
-    if sitio is None:                                                           # no cabe sin tapar el relieve: en una columna a la derecha (o izquierda)
-        lado = "izq" if (esquina or "").endswith("izq") else "der"
-        abajo = not (esquina or "").startswith("ar")
+    auto = esquina in (None, "", "auto")
+    orden = ["ab_der", "ab_izq", "ar_der", "ar_izq"] if auto else [esquina]
+    hallado = buscar(iw, ih, orden, [])
+    if hallado:
+        e, b = hallado; out["recuadro"] = (e, (b[0], b[1])); out["dentro"].append(b)
+    else:                                                                       # no hay hueco libre: fuera del relieve, al lado del mapa
+        lado = "izq" if (not auto and esquina.endswith("izq")) else "der"
+        abajo = auto or not esquina.startswith("ar")
         y = mh - ih if abajo else 0
-        sitio = (f"fuera_{lado}", (mw + int(80 * S) if lado == "der" else -iw - int(80 * S), max(0, y)))
-    out["recuadro"] = sitio
-    if sitio[0].startswith("fuera"): out["recuadro_fuera"] = True
-    else: out["dentro"].append((sitio[1][0], sitio[1][1], sitio[1][0] + iw, sitio[1][1] + ih))
+        out["recuadro"] = (f"fuera_{lado}", (mw + int(80 * S) if lado == "der" else -iw - int(80 * S), max(0, y)))
+        out["recuadro_fuera"] = True
     if leyenda:
         L = _leyenda_medidas(D, mh, S); out["L"] = L
-        sitio_l = None
-        for e in ["ar_izq", "ar_der", "ab_izq"]:
-            b = caja(e, L["w"] + 2 * mg, L["h"] + 2 * mg)
-            if cob(b) < 0.008 and not any(pisa(b, d) for d in out["dentro"]):
-                sitio_l = (e, (b[0] + mg, b[1] + mg)); out["dentro"].append(b); break
-        out["leyenda"] = sitio_l or ("fuera_izq", (-L["w"] - int(90 * S), int(40 * S)))
+        h_l = buscar(L["w"] + mg, L["h"] + mg, ["ar_izq", "ar_der", "ab_izq", "ab_der"], out["dentro"])
+        if h_l:
+            e, b = h_l; out["dentro"].append(b)
+            out["leyenda"] = (e, (b[0] + (mg if e.endswith("izq") else 0), b[1] + (mg if e.startswith("ar") else 0)))
+        else: out["leyenda"] = ("fuera_izq", (-L["w"] - int(90 * S), int(40 * S)))
     if norte:
         nr = int(70 * S); total, tramo = _metros_bonitos(0.22 * mw * m_px); lp = tramo / m_px
         bw_, bh_ = int(4 * lp + 240 * S), int(2.6 * nr + 210 * S)
         out["N"] = dict(nr=nr, total=total, lp=lp, w=bw_, h=bh_)
-        sitio_n = None
-        for e in ["ab_izq", "ab_der", "ar_der"]:
-            b = caja(e, bw_ + mg, bh_ + mg)
-            if cob(b) < 0.006 and not any(pisa(b, d) for d in out["dentro"]):
-                sitio_n = (e, (b[0] + (mg if e.endswith("izq") else 0), b[1])); out["dentro"].append(b); break
-        out["norte"] = sitio_n or ("fuera_abajo", (0, mh + int(60 * S)))
+        h_n = buscar(bw_ + mg, bh_ + mg, ["ab_izq", "ab_der", "ar_der", "ar_izq"], out["dentro"])
+        if h_n:
+            e, b = h_n; out["dentro"].append(b)
+            out["norte"] = (e, (b[0] + (mg if e.endswith("izq") else 0), b[1]))
+        else: out["norte"] = ("fuera_abajo", (0, mh + int(60 * S)))
     return out
 
 
@@ -591,11 +610,18 @@ def generar(provincia, tipo="3d", dem="terrarium", res=None, nivel="provincia", 
         sal = os.path.join(carpeta, f"{nivel}_{D['nombre']}_3d.png")
     S = max(mapa.size) / 4000.0
     P(0.80, "Armando el recuadro del país…" if nivel == "provincia" else "Armando el recuadro de la provincia…")
-    alto = int(max(300 * S, tam_recuadro * mapa.height))
-    ins = recuadro_ubicacion(D, alto, S, T, etiqueta)
-    if ins.width > 0.55 * mapa.width:                                            # recuadros muy anchos (el país): que no pase de medio mapa
-        ins = recuadro_ubicacion(D, int(alto * 0.55 * mapa.width / ins.width), S, T, etiqueta)
-    disp = disposicion(mapa, m_px, D, ins, leyenda, norte, esquina, S)
+    alto0 = int(max(300 * S, tam_recuadro * mapa.height))
+    for escala in (1.0, 0.85, 0.72):                                             # si no cabe sin tocar el relieve, se prueba un poco más chico
+        alto = int(alto0 * escala)
+        ins = recuadro_ubicacion(D, alto, S, T, etiqueta)
+        if ins.width > 0.55 * mapa.width:                                        # recuadros muy anchos (el país): que no pase de medio mapa
+            ins = recuadro_ubicacion(D, int(alto * 0.55 * mapa.width / ins.width), S, T, etiqueta)
+        disp = disposicion(mapa, m_px, D, ins, leyenda, norte, esquina, S)
+        if not disp.get("recuadro_fuera"): break
+    if disp.get("recuadro_fuera"):                                               # va fuera del relieve: a su tamaño normal
+        ins = recuadro_ubicacion(D, alto0, S, T, etiqueta)
+        if ins.width > 0.55 * mapa.width: ins = recuadro_ubicacion(D, int(alto0 * 0.55 * mapa.width / ins.width), S, T, etiqueta)
+        disp = disposicion(mapa, m_px, D, ins, leyenda, norte, esquina, S)
     encima = None
     if pueblos or picos or montanas or (rios and tipo == "2d"):
         P(0.85, "Dibujando pueblos, picos, montañas y ríos…")
